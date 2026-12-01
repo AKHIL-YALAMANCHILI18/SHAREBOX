@@ -3,6 +3,7 @@ import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { generateSessionToken, hashSessionToken, setSessionCookie, getSessionToken } from '@/lib/security/session';
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit';
 import { RATE_LIMITS, getRandomDisplayName, sanitizeDisplayName, resolveDisplayName } from '@/lib/constants';
+import { resolveRoomByCode } from '@/lib/rooms/lookup';
 import type { JoinRoomRequest, JoinRoomResponse, FileRecord, Room, ApiError } from '@/types';
 
 interface RouteParams {
@@ -35,28 +36,24 @@ export async function POST(request: Request, { params }: RouteParams) {
 
     const supabase = getSupabaseAdmin();
 
-    // 3. Lookup room
-    const { data: room, error: roomError } = await supabase
-      .from('rooms')
-      .select('*')
-      .eq('code', code)
-      .eq('is_active', true)
-      .single();
+    // 3. Lookup active, non-expired room
+    const lookup = await resolveRoomByCode(supabase, code);
 
-    if (roomError || !room) {
+    if (lookup.status === 'not_found') {
       return NextResponse.json<ApiError>(
         { error: 'Room not found. Please check the code and try again.' },
         { status: 404 }
       );
     }
 
-    // 4. Verify expiration
-    if (new Date(room.expires_at).getTime() <= Date.now()) {
+    if (lookup.status === 'expired') {
       return NextResponse.json<ApiError>(
         { error: 'This room has expired and is no longer accessible.' },
         { status: 410 }
       );
     }
+
+    const room = lookup.room;
 
     // 5. Parse display name
     let userProvidedName: string | null = null;

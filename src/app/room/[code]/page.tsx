@@ -3,12 +3,12 @@ import { notFound } from 'next/navigation';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import {
   getSessionToken,
-  setSessionCookie,
-  generateSessionToken,
   hashSessionToken,
 } from '@/lib/security/session';
-import { getRandomDisplayName, sanitizeDisplayName, resolveDisplayName } from '@/lib/constants';
+import { sanitizeDisplayName } from '@/lib/constants';
+import { resolveRoomByCode } from '@/lib/rooms/lookup';
 import { RoomClient } from '@/components/room/room-client';
+import { RoomAutoJoin } from '@/components/room/room-auto-join';
 import { RoomExpired } from '@/components/room/room-expired';
 import { RoomHeader } from '@/components/room/room-header';
 import type { Room, Participant, FileRecord } from '@/types';
@@ -46,24 +46,23 @@ export default async function RoomPage({ params, searchParams }: RoomPageProps) 
     notFound();
   }
 
-  // 1. Fetch room from database
-  const { data: roomData, error: roomError } = await supabase
-    .from('rooms')
-    .select('*')
-    .eq('code', code)
-    .single();
-
-  if (roomError || !roomData) {
+  // 1. Fetch active room from database (ignore older expired records when code is reused)
+  let lookup;
+  try {
+    lookup = await resolveRoomByCode(supabase, code);
+  } catch (err) {
+    console.error('Error resolving room by code:', err);
     notFound();
   }
 
-  const room = roomData as Room;
+  if (lookup.status === 'not_found') {
+    notFound();
+  }
 
-  // 2. Check if room is expired or inactive
-  const isExpired =
-    !room.is_active || new Date(room.expires_at).getTime() <= Date.now();
+  const room = lookup.room;
 
-  if (isExpired) {
+  // 2. Check if room is expired or inactive (when no active replacement exists)
+  if (lookup.status === 'expired' || !room.is_active || new Date(room.expires_at).getTime() <= Date.now()) {
     return (
       <div className="flex-1 flex flex-col bg-background">
         <RoomHeader room={room} participantCount={0} />
@@ -86,7 +85,7 @@ export default async function RoomPage({ params, searchParams }: RoomPageProps) 
       .eq('room_id', room.id)
       .eq('session_token_hash', tokenHash)
       .eq('is_active', true)
-      .single();
+      .maybeSingle();
 
     if (partData) {
       participant = partData as Participant;
@@ -101,47 +100,10 @@ export default async function RoomPage({ params, searchParams }: RoomPageProps) 
     }
   }
 
-  // If no existing active session for this room (e.g. joined via shared direct URL), create one
+  // If no existing active session for this room (e.g. joined via shared direct URL or stale expired cookie),
+  // establish a fresh httpOnly session via the /join Route Handler.
   if (!participant) {
-    const token = generateSessionToken();
-    const tokenHash = hashSessionToken(token);
-    const displayName = resolveDisplayName(requestedName);
-
-    const { data: newPart, error: createPartError } = await supabase
-      .from('participants')
-      .insert({
-        room_id: room.id,
-        display_name: displayName,
-        session_token_hash: tokenHash,
-        is_active: true,
-      })
-      .select()
-      .single();
-
-    if (createPartError || !newPart) {
-      console.error('Failed to create participant:', createPartError);
-      notFound();
-    }
-
-    await setSessionCookie(token, code);
-    participant = newPart as Participant;
-
-    // Broadcast newly created participant to peers in room
-    try {
-      await supabase.channel(`room:${room.id}`).send({
-        type: 'broadcast',
-        event: 'participant_joined',
-        payload: {
-          participant: {
-            id: participant.id,
-            display_name: participant.display_name,
-            online: true,
-          },
-        },
-      });
-    } catch (rtErr) {
-      console.warn('Realtime broadcast error on direct join:', rtErr);
-    }
+    return <RoomAutoJoin room={room} requestedName={requestedName} />;
   }
 
   // 4. Fetch existing files for room

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { getSessionToken, hashSessionToken } from '@/lib/security/session';
+import { resolveRoomByCode } from '@/lib/rooms/lookup';
 import type { Room, FileRecord, ApiError } from '@/types';
 
 interface RouteParams {
@@ -23,28 +24,24 @@ export async function GET(request: Request, { params }: RouteParams) {
 
     const supabase = getSupabaseAdmin();
 
-    // 2. Fetch room record
-    const { data: room, error: roomError } = await supabase
-      .from('rooms')
-      .select('*')
-      .eq('code', code)
-      .eq('is_active', true)
-      .single();
+    // 2. Resolve active, non-expired room record
+    const lookup = await resolveRoomByCode(supabase, code);
 
-    if (roomError || !room) {
+    if (lookup.status === 'not_found') {
       return NextResponse.json<ApiError>(
         { error: 'Room not found or no longer active' },
         { status: 404 }
       );
     }
 
-    // 3. Check expiration
-    if (new Date(room.expires_at).getTime() <= Date.now()) {
+    if (lookup.status === 'expired') {
       return NextResponse.json<ApiError>(
         { error: 'This room has expired' },
         { status: 410 }
       );
     }
+
+    const room = lookup.room;
 
     // 4. Check if requesting user has an active participant session
     let currentParticipant = null;

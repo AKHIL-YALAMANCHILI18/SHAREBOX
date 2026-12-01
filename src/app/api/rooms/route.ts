@@ -4,6 +4,7 @@ import { generateRoomCode } from '@/lib/security/hash';
 import { generateSessionToken, hashSessionToken, setSessionCookie } from '@/lib/security/session';
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit';
 import { RATE_LIMITS, getRandomDisplayName, ROOM_EXPIRY_HOURS, sanitizeDisplayName, resolveDisplayName } from '@/lib/constants';
+import { deactivateExpiredRoom } from '@/lib/rooms/lookup';
 import type { CreateRoomRequest, CreateRoomResponse, ApiError } from '@/types';
 
 export async function POST(request: Request) {
@@ -64,14 +65,14 @@ export async function POST(request: Request) {
       }
 
       // Check uniqueness against all active room codes
-      const { data: existingActive } = await supabase
+      const { data: existingActiveRooms } = await supabase
         .from('rooms')
         .select('id, expires_at, is_active')
         .eq('code', customCode)
         .eq('is_active', true)
-        .maybeSingle();
+        .order('created_at', { ascending: false });
 
-      if (existingActive) {
+      for (const existingActive of existingActiveRooms || []) {
         // If room is actively in use and has not expired yet
         if (new Date(existingActive.expires_at).getTime() > Date.now()) {
           return NextResponse.json<ApiError>(
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
           );
         } else {
           // Room expired but cron hasn't marked it inactive yet; deactivate it to free the code safely
-          await supabase.from('rooms').update({ is_active: false }).eq('id', existingActive.id);
+          await deactivateExpiredRoom(supabase, existingActive.id);
         }
       }
 
@@ -127,20 +128,26 @@ export async function POST(request: Request) {
         const candidateCode = generateRoomCode();
 
         // Check if an active room already exists with this code
-        const { data: existingActive } = await supabase
+        const { data: existingActiveRooms } = await supabase
           .from('rooms')
           .select('id, expires_at, is_active')
           .eq('code', candidateCode)
           .eq('is_active', true)
-          .maybeSingle();
+          .order('created_at', { ascending: false });
 
-        if (existingActive) {
+        let hasActiveCollision = false;
+        for (const existingActive of existingActiveRooms || []) {
           if (new Date(existingActive.expires_at).getTime() <= Date.now()) {
-            await supabase.from('rooms').update({ is_active: false }).eq('id', existingActive.id);
+            await deactivateExpiredRoom(supabase, existingActive.id);
           } else {
-            // Active collision; retry with fresh random code
-            continue;
+            hasActiveCollision = true;
+            break;
           }
+        }
+
+        if (hasActiveCollision) {
+          // Active collision; retry with fresh random code
+          continue;
         }
 
         const expiresAt = new Date(Date.now() + ROOM_EXPIRY_HOURS * 60 * 60 * 1000).toISOString();

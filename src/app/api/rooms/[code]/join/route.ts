@@ -4,6 +4,7 @@ import { generateSessionToken, hashSessionToken, setSessionCookie, getSessionTok
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit';
 import { RATE_LIMITS, getRandomDisplayName, sanitizeDisplayName, resolveDisplayName } from '@/lib/constants';
 import { resolveRoomByCode } from '@/lib/rooms/lookup';
+import { getCurrentUser } from '@/lib/security/user-auth';
 import type { JoinRoomRequest, JoinRoomResponse, FileRecord, Room, ApiError } from '@/types';
 
 interface RouteParams {
@@ -14,6 +15,14 @@ interface RouteParams {
 
 export async function POST(request: Request, { params }: RouteParams) {
   try {
+    const authUser = await getCurrentUser(request);
+    if (!authUser) {
+      return NextResponse.json<ApiError>(
+        { error: 'Authentication required. Please sign in to join a room.' },
+        { status: 401 }
+      );
+    }
+
     const { code } = await params;
 
     // 1. Rate limiting

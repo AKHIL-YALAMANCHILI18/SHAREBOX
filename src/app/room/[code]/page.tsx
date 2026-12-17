@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import {
   getSessionToken,
@@ -7,6 +7,7 @@ import {
 } from '@/lib/security/session';
 import { sanitizeDisplayName } from '@/lib/constants';
 import { resolveRoomByCode } from '@/lib/rooms/lookup';
+import { getCurrentUser } from '@/lib/security/user-auth';
 import { RoomClient } from '@/components/room/room-client';
 import { RoomAutoJoin } from '@/components/room/room-auto-join';
 import { RoomExpired } from '@/components/room/room-expired';
@@ -29,7 +30,13 @@ export async function generateMetadata({ params }: RoomPageProps): Promise<Metad
 }
 
 export default async function RoomPage({ params, searchParams }: RoomPageProps) {
+  const authUser = await getCurrentUser();
   const { code } = await params;
+
+  if (!authUser) {
+    redirect(`/?next=${encodeURIComponent(`/room/${code}`)}`);
+  }
+
   const rawQueryName = (await searchParams)?.name;
   const requestedName = sanitizeDisplayName(rawQueryName);
 

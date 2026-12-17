@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { getSessionToken, hashSessionToken } from '@/lib/security/session';
 import { resolveRoomByCode } from '@/lib/rooms/lookup';
+import { getCurrentUser } from '@/lib/security/user-auth';
 import type { Room, FileRecord, ApiError } from '@/types';
 
 interface RouteParams {
@@ -12,6 +13,14 @@ interface RouteParams {
 
 export async function GET(request: Request, { params }: RouteParams) {
   try {
+    const authUser = await getCurrentUser(request);
+    if (!authUser) {
+      return NextResponse.json<ApiError>(
+        { error: 'Authentication required. Please sign in.' },
+        { status: 401 }
+      );
+    }
+
     const { code } = await params;
 
     // 1. Validate room code format (6 digits, supporting legacy 8 digits)

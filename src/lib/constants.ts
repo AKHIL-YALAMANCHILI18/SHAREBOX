@@ -1,5 +1,8 @@
 export const ROOM_EXPIRY_HOURS = 24;
 export const ROOM_CODE_LENGTH = 6;
+export const PUBLIC_LINK_EXPIRY_DAYS = 7;
+export const AUTH_SESSION_DAYS = 7;
+export const TEAM_FOLDER_SLUG = 'customer-shifts-team';
 export const MAX_FILE_SIZE = parseInt(process.env.MAX_FILE_SIZE_MB || '50', 10) * 1024 * 1024;
 export const MAX_FILES_PER_ROOM = parseInt(process.env.MAX_FILES_PER_ROOM || '50', 10);
 export const STORAGE_BUCKET = 'sharebox-files';
@@ -10,6 +13,7 @@ export const RATE_LIMITS = {
   joinRoom: { windowMs: 60_000, maxRequests: 10 },
   uploadFile: { windowMs: 60_000, maxRequests: 20 },
   downloadFile: { windowMs: 60_000, maxRequests: 30 },
+  auth: { windowMs: 60_000, maxRequests: 15 },
 } as const;
 
 const DISPLAY_NAMES = [

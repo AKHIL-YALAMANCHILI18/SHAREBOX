@@ -5,10 +5,19 @@ import { generateSessionToken, hashSessionToken, setSessionCookie } from '@/lib/
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit';
 import { RATE_LIMITS, getRandomDisplayName, ROOM_EXPIRY_HOURS, sanitizeDisplayName, resolveDisplayName } from '@/lib/constants';
 import { deactivateExpiredRoom } from '@/lib/rooms/lookup';
+import { getCurrentUser } from '@/lib/security/user-auth';
 import type { CreateRoomRequest, CreateRoomResponse, ApiError } from '@/types';
 
 export async function POST(request: Request) {
   try {
+    const authUser = await getCurrentUser(request);
+    if (!authUser) {
+      return NextResponse.json<ApiError>(
+        { error: 'Authentication required. Please sign in to create a room.' },
+        { status: 401 }
+      );
+    }
+
     const ip = getClientIp(request);
 
     // 1. Enforce base rate limiting on room creation

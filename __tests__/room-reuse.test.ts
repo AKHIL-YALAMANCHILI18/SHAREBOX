@@ -223,6 +223,17 @@ jest.mock('@/lib/security/session', () => {
   };
 });
 
+let mockAuthenticatedUser: any = {
+  id: 'user-auth-1',
+  username: 'tester',
+  display_name: 'Tester',
+  team_role: 'customer_shifts',
+};
+
+jest.mock('@/lib/security/user-auth', () => ({
+  getCurrentUser: jest.fn(async () => mockAuthenticatedUser),
+}));
+
 describe('Expired Custom Room Code Reuse Regression Tests', () => {
   beforeEach(() => {
     currentDb = {

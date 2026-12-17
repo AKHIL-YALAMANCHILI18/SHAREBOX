@@ -120,3 +120,73 @@ export interface RoomContextValue {
   downloadFile: (fileId: string, fileName: string) => Promise<void>;
   downloadAll: () => Promise<void>;
 }
+
+/* ─── Product 10B: Sharing & Access Control types ─── */
+
+export type ShareRole = 'viewer' | 'editor';
+export type DriveScope = 'mine' | 'shared' | 'team';
+
+export interface AppUser {
+  id: string;
+  username: string;
+  display_name: string;
+  team_role: string;
+  created_at?: string;
+}
+
+export interface FileShareRecord {
+  id: string;
+  file_id: string;
+  shared_with_user_id: string;
+  shared_with_username?: string;
+  shared_with_display_name?: string;
+  shared_by_user_id: string;
+  shared_by_username?: string;
+  role: ShareRole;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export interface PublicLinkRecord {
+  id: string;
+  file_id: string;
+  token: string;
+  expires_at: string;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export interface DriveFile {
+  id: string;
+  owner_id: string;
+  owner_username?: string;
+  owner_display_name?: string;
+  folder_id: string | null;
+  is_team_file?: boolean;
+  original_name: string;
+  sanitized_name: string;
+  storage_path: string;
+  mime_type: string;
+  size: number;
+  notes: string;
+  version: number;
+  status: 'pending' | 'completed' | 'failed';
+  created_at: string;
+  updated_at: string;
+  my_role?: 'owner' | ShareRole;
+  shared_by?: string;
+  shares?: FileShareRecord[];
+  public_links?: PublicLinkRecord[];
+}
+
+export interface AuditLogRecord {
+  id: string;
+  actor_user_id: string | null;
+  actor_username?: string;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  details: Record<string, any>;
+  ip_address: string | null;
+  created_at: string;
+}
